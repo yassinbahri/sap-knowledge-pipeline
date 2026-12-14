@@ -1,0 +1,51 @@
+name: Optional FastEmbed smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  fastembed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install FastEmbed extra
+        run: |
+          python -m pip install '.[fastembed]'
+          python -m pip check
+      - name: Exercise adapter without model downloads
+        run: |
+          python - <<'PY'
+          from unittest.mock import patch
+          from fastembed import TextEmbedding
+          from sap_knowledge.integrations.fastembed import FastEmbedder
+          
+          # Import the actual extra and check the methods the wrapper uses. Replace
+          # only model construction/outputs so no model files or network are needed.
+          assert callable(TextEmbedding.query_embed)
+          assert callable(TextEmbedding.passage_embed)
+          
+          class SyntheticModel:
+              def query_embed(self, text):
+                  yield [1, len(text)]
+          
+              def passage_embed(self, texts):
+                  for text in texts:
+                      yield [2, len(text)]
+          
+          with patch("fastembed.TextEmbedding", return_value=SyntheticModel()) as model:
+              embedder = FastEmbedder(model_name="synthetic", cache_dir="unused")
+          model.assert_called_once_with(model_name="synthetic", cache_dir="unused")
+          assert embedder.dimension == 2
+          assert embedder.model_id == "fastembed:synthetic"
+          assert embedder.embed_documents(["SAP", "data"]) == [[2.0, 3.0], [2.0, 4.0]]
+          assert embedder.embed_query("test") == [1.0, 4.0]
+          PY
