@@ -353,12 +353,8 @@ def test_hana_sync_command_runs_config_to_jsonl(
     assert run_cli(("--config", str(config_path), "sync")) == 0
 
     result = json.loads(capsys.readouterr().out)
-    events = [
-        json.loads(line)
-        for line in (tmp_path / "data" / events_file)
-        .read_text(encoding="utf-8")
-        .splitlines()
-    ]
+    event_path = tmp_path / "data" / events_file
+    events = [json.loads(line) for line in event_path.read_text(encoding="utf-8").splitlines()]
 
     assert result["upserts"] == 1
     assert events[0]["citation"]["source_type"] == "hana"
