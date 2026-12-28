@@ -292,15 +292,25 @@ def test_sync_command_runs_config_to_jsonl_and_checkpoint(
     assert requests[1].url.params["$select"].startswith("BusinessPartner,")
 
 
+@pytest.mark.parametrize("bundled_example", [False, True])
 def test_hana_sync_command_runs_config_to_jsonl(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    bundled_example: bool,
 ) -> None:
     config_path = tmp_path / "hana.toml"
-    write_hana_config(config_path)
-    monkeypatch.setenv("TEST_HANA_USER", "RAG_READ")
-    monkeypatch.setenv("TEST_HANA_PASSWORD", "secret")
+    if bundled_example:
+        example = Path(__file__).resolve().parents[1] / "sap-hana.example.toml"
+        config_path.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+        monkeypatch.setenv("SAP_HANA_USER", "RAG_READ")
+        monkeypatch.setenv("SAP_HANA_PASSWORD", "secret")
+    else:
+        write_hana_config(config_path)
+        monkeypatch.setenv("TEST_HANA_USER", "RAG_READ")
+        monkeypatch.setenv("TEST_HANA_PASSWORD", "secret")
+    expected_address = "your-host.hanacloud.ondemand.com" if bundled_example else "hana.example.test"
+    events_file = "hana-business-partner-events.jsonl" if bundled_example else "hana-events.jsonl"
     connections: list[object] = []
 
     class FakeHanaClient:
@@ -309,7 +319,7 @@ def test_hana_sync_command_runs_config_to_jsonl(
 
         @classmethod
         def connect(cls, **kwargs: object) -> FakeHanaClient:
-            assert kwargs["address"] == "hana.example.test"
+            assert kwargs["address"] == expected_address
             assert kwargs["user"] == "RAG_READ"
             assert kwargs["password"] == "secret"
             connection = cls()
@@ -317,7 +327,7 @@ def test_hana_sync_command_runs_config_to_jsonl(
             return connection
 
         def pages(self, dataset: object, *, page_size: int) -> list[SourcePage]:
-            assert page_size == 100
+            assert page_size == (500 if bundled_example else 100)
             return [
                 SourcePage(
                     records=(
@@ -345,7 +355,7 @@ def test_hana_sync_command_runs_config_to_jsonl(
     result = json.loads(capsys.readouterr().out)
     events = [
         json.loads(line)
-        for line in (tmp_path / "data" / "hana-events.jsonl")
+        for line in (tmp_path / "data" / events_file)
         .read_text(encoding="utf-8")
         .splitlines()
     ]
