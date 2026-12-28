@@ -309,7 +309,9 @@ def test_hana_sync_command_runs_config_to_jsonl(
         write_hana_config(config_path)
         monkeypatch.setenv("TEST_HANA_USER", "RAG_READ")
         monkeypatch.setenv("TEST_HANA_PASSWORD", "secret")
-    expected_address = "your-host.hanacloud.ondemand.com" if bundled_example else "hana.example.test"
+    expected_address = (
+        "your-host.hanacloud.ondemand.com" if bundled_example else "hana.example.test"
+    )
     events_file = "hana-business-partner-events.jsonl" if bundled_example else "hana-events.jsonl"
     connections: list[object] = []
 
