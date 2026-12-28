@@ -371,6 +371,75 @@ The `[hana]` section stores environment-variable names, dataset identity, one
 explicit `SELECT`, key fields, optional parameters, and page size. It must not
 contain literal passwords.
 
+### Synthetic HANA CLI quickstart
+
+Use a disposable HANA development database; no proprietary SAP tables are required.
+A database administrator can create the following **synthetic-only** object in a
+new demo schema (choose a different schema if `RAG_READ` already exists):
+
+```sql
+CREATE SCHEMA "RAG_READ";
+CREATE COLUMN TABLE "RAG_READ"."BP_DEMO" (
+  "BusinessPartner" NVARCHAR(20) PRIMARY KEY,
+  "BusinessPartnerFullName" NVARCHAR(100),
+  "BusinessPartnerCategory" NVARCHAR(1),
+  "BusinessPartnerGrouping" NVARCHAR(20),
+  "SearchTerm1" NVARCHAR(40),
+  "SearchTerm2" NVARCHAR(40),
+  "IS_ACTIVE" BOOLEAN NOT NULL
+);
+INSERT INTO "RAG_READ"."BP_DEMO" VALUES
+  ('1000001', 'Demo Pump Company', '2', 'DEMO', 'PUMPS', 'EQUIPMENT', TRUE);
+CREATE VIEW "RAG_READ"."BUSINESS_PARTNER_KNOWLEDGE" AS
+  SELECT "BusinessPartner", "BusinessPartnerFullName", "BusinessPartnerCategory",
+    "BusinessPartnerGrouping", "SearchTerm1", "SearchTerm2", "IS_ACTIVE"
+  FROM "RAG_READ"."BP_DEMO";
+```
+
+Ask the administrator to grant your dedicated reader `SELECT` on the view
+only, not on the backing table or the whole schema. Use the bundled
+[`sap-hana.example.toml`](sap-hana.example.toml), which already selects the
+matching columns, uses `A_BusinessPartner` as the logical dataset name,
+parameterizes the active-row filter, and names the view for catalog validation.
+Replace the example address and port in your local copy with the approved
+development endpoint. Keep credentials out of the configuration and source control.
+
+POSIX shell:
+
+```sh
+cp sap-hana.example.toml sap-hana.toml
+export SAP_HANA_USER="your-read-only-user"
+# Set SAP_HANA_PASSWORD from your secret manager in this process.
+sap-knowledge --config sap-hana.toml inspect --schema RAG_READ --object BUSINESS_PARTNER_KNOWLEDGE --json
+sap-knowledge --config sap-hana.toml validate --json
+sap-knowledge --config sap-hana.toml sync
+```
+
+PowerShell:
+
+```powershell
+Copy-Item sap-hana.example.toml sap-hana.toml
+$env:SAP_HANA_USER = "your-read-only-user"
+# Set SAP_HANA_PASSWORD from your secret manager in this process.
+sap-knowledge --config sap-hana.toml inspect --schema RAG_READ --object BUSINESS_PARTNER_KNOWLEDGE --json
+sap-knowledge --config sap-hana.toml validate --json
+sap-knowledge --config sap-hana.toml sync
+```
+
+Install the HANA extra as shown above first. Inspect and validate check
+privilege-filtered catalog metadata without executing the business SELECT.
+If either command fails, stop and have the administrator review the view and
+reader grants before running sync.
+
+The resulting `data/hana-business-partner-events.jsonl` has one JSON event
+per line. For the synthetic row above, expect a document upsert with stable
+document and chunk IDs, a citation identifying source type `hana` and logical
+dataset `A_BusinessPartner`, and key `{"BusinessPartner":"1000001"}`.
+A repeat snapshot upserts the same IDs, but missing rows are not detected as
+deletions. Check the event file locally before indexing it. Production
+deployments must prefer approved curated views and keep their access model,
+sensitive-field exclusions, and authorization controls explicit.
+
 ### SAP module coverage
 
 The extraction and RAG layers are module-neutral. FI/CO, MM, SD, PM, HCM,
